@@ -25,7 +25,7 @@ String countryCode = "5108815";  // The country code of the city
 
 // Define variables related to JSON data
 String jsonBuffer;
-int httpResponseCode; test
+int httpResponseCode; teehee
 JSONVar myObject;
 
 // Define variables related to weather information
