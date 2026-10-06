@@ -1,0 +1,10 @@
+# Private credentials
+secrets.h
+
+# Environment variables
+.env
+*.env
+
+# Arduino build files
+build/
+build-*/
