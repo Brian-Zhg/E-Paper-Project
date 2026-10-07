@@ -6,6 +6,7 @@
 #include "pic.h"
 #include "secrets.h"
 
+
 #include <time.h>
 
 #define pic_temp_X 216  //The width of the resolution of the temperature icon
@@ -23,6 +24,7 @@ unsigned long lastAnalysisTime = 0;  // Last analysis timestamp
 // Replace with actual city and country codes
 String city = "Brooklyn";        // City Name
 String countryCode = "5108815";  // The country code of the city
+String accessToken;
 
 // Define variables related to JSON data
 String jsonBuffer;
@@ -244,6 +246,14 @@ String refreshAccessToken() {
   Serial.println(httpResponseCode);
 
   String response = http.getString();
+  JsonDocument doc;
+  deserializeJson(doc, response);
+  if (error) {
+    Serial.println("Failed to parse JSON");
+    return "";
+  }
+
+  accessToken = doc["access_token"];
   Serial.println(response);
 
   http.end();
