@@ -1,4 +1,5 @@
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Arduino_JSON.h>
 #include "EPD.h"
@@ -38,7 +39,8 @@ String serverPath = "http://api.openweathermap.org/data/2.5/weather?q=" + city +
 
 //****************************************************************************************
 void setup() {
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);;  //  Connect to WIFI
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  ;  //  Connect to WIFI
 
   Serial.begin(9600);
   while (WiFi.status() != WL_CONNECTED) {
@@ -59,7 +61,7 @@ void setup() {
   // Draw partition lines
   EPD_DrawLine(0, 150, 792, 150, BLACK);    // Draw a horizontal line
   EPD_DrawLine(0, 113, 408, 113, BLACK);    // Draw a horizontal line below time
-  EPD_DrawLine(204, 113, 204, 150, BLACK);    // Draw a vertical line dividing day and DOTW
+  EPD_DrawLine(204, 113, 204, 150, BLACK);  // Draw a vertical line dividing day and DOTW
   EPD_DrawLine(408, 0, 408, 270, BLACK);    // Draw a vertical line (next to time)
 
   EPD_ShowPicture(0, 160, pic_temp_X, pic_temp_Y, gImage_pic_temp, WHITE);    //  Display temperature icon
@@ -108,6 +110,7 @@ void Update_Display() {
     return;
   }
   Serial.println("----------The screen time display is about to refresh----------");
+  refreshAccessToken();
   delay(1000);
   Serial.print("Current time: ");
   Serial.println(asctime(timeinfo));
@@ -138,8 +141,8 @@ void Update_Display() {
   const char* dayOfWeek = daysOfWeek[timeinfo->tm_wday];  //Store the day of the week (tmw_day represents Sunday from 0 to 6, Monday to Saturday)
 
   // Display new time
-  EPD_ShowString(54, 120, buff1, 24, BLACK);         //  Print Year Month Day
-  EPD_ShowString(0, 10, buff2, 96, BLACK);          //  Printing time
+  EPD_ShowString(54, 120, buff1, 24, BLACK);       //  Print Year Month Day
+  EPD_ShowString(0, 10, buff2, 96, BLACK);         //  Printing time
   EPD_ShowString(264, 120, dayOfWeek, 24, BLACK);  //  Print the day of the week
   //  Display temperature
   memset(buffer, 0, sizeof(buffer));
@@ -224,4 +227,26 @@ String httpGETRequest(const char* serverName) {
   http.end();
 
   return payload;  // Return response content
+}
+
+String refreshAccessToken() {
+  WiFiClientSecure client;
+  HTTPClient http;
+
+  client.setInsecure();
+  http.begin(client, "https://oauth2.googleapis.com/token");
+  http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+  String body = "client_id=" + String(GOOGLE_CLIENT_ID)
+                + "&client_secret=" + String(GOOGLE_CLIENT_SECRET)
+                + "&refresh_token=" + String(GOOGLE_REFRESH_TOKEN)
+                + "&grant_type=refresh_token";
+  int httpResponseCode = http.POST(body);
+  Serial.println(httpResponseCode);
+
+  String response = http.getString();
+  Serial.println(response);
+
+  http.end();
+
+  return response;
 }
