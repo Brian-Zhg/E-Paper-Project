@@ -113,7 +113,7 @@ void Update_Display() {
   }
   Serial.println("----------The screen time display is about to refresh----------");
   refreshAccessToken();
-  //calendarGet();
+  calendarGet();
   delay(1000);
   Serial.print("Current time: ");
   Serial.println(asctime(timeinfo));
@@ -249,8 +249,6 @@ String refreshAccessToken() {
   String response = http.getString();
   JSONVar doc = JSON.parse(response);
   accessToken = (const char*)doc["access_token"];
-  Serial.println(accessToken);
-
 
   http.end();
 
@@ -259,82 +257,65 @@ String refreshAccessToken() {
 
 
 // Gets calendar information
-// String calendarGet() {
-//   WiFiClientSecure client;
-//   HTTPClient http;
+String calendarGet() {
+  WiFiClientSecure client;
+  HTTPClient http;
 
-//   client.setInsecure();
+  client.setInsecure();
+  struct tm timeinfo;
 
-//   time_t now = mktime(timeinfo);
-//   time_t afterNow = now + 60;
-//   time_t beforeNow = now - 60;
+  if (!getLocalTime(&timeinfo)) {
+    Serial.println("Failed to obtain time");
+    return "lol";
+  }
 
-//   struct tm beforeInfo;
-//   struct tm afterInfo;
+  time_t now = mktime(&timeinfo);
+  time_t afterNow = now + 1;
+  time_t beforeNow = now - 1;
 
-//   localtime_r(&beforeNow, &beforeInfo);
-//   localtime_r(&afterNow, &afterInfo);
+  struct tm beforeInfo;
+  struct tm afterInfo;
 
-//   char before[25];
-//   char after[25];
-//   char offset[6];
+  localtime_r(&beforeNow, &beforeInfo);
+  localtime_r(&afterNow, &afterInfo);
 
-//   strftime(before, sizeof(before), "%Y-%m-%dT%H:%M:%S", &beforeInfo);
-//   strftime(after, sizeof(after), "%Y-%m-%dT%H:%M:%S", &afterInfo);
-//   strftime(offset, sizeof(offset), "%z", timeinfo);
+  char before[25];
+  char after[25];
+  char offset[6];
 
-//   // Format timezone offset: -0400 becomes -04:00
-//   String formattedOffset =
-//       String(offset).substring(0, 3) + ":" +
-//       String(offset).substring(3);
+  strftime(before, sizeof(before), "%Y-%m-%dT%H:%M:%S", &beforeInfo);
+  strftime(after, sizeof(after), "%Y-%m-%dT%H:%M:%S", &afterInfo);
+  strftime(offset, sizeof(offset), "%z", &timeinfo);
 
-//   String timestampBefore = String(before) + formattedOffset;
-//   String timestampAfter = String(after) + formattedOffset;
+  // Format timezone offset: -0400 becomes -04:00
+  String formattedOffset =
+    String(offset).substring(0, 3) + ":" + String(offset).substring(3);
 
-//   // Construct the URL with query parameters
-//   String url =
-//       "https://www.googleapis.com/calendar/v3/calendars/primary/events"
-//       "?timeMin=" + timestampBefore +
-//       "&timeMax=" + timestampAfter +
-//       "&maxResults=1";
+  String timestampBefore = String(before) + formattedOffset;
+  String timestampAfter = String(after) + formattedOffset;
 
-//   if (!http.begin(client, url)) {
-//     Serial.println("Failed to initialize HTTP connection");
-//     return "";
-//   }
+  // Construct the URL with query parameters
+  String url =
+    "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+    "?timeMin="
+    + timestampBefore + "&timeMax=" + timestampAfter + "&maxResults=1";
 
-//   http.addHeader("Authorization", "Bearer " + accessToken);
+  if (!http.begin(client, url)) {
+    Serial.println("Failed to initialize HTTP connection");
+    return "";
+  }
 
-//   int httpCode = http.GET();
+  http.addHeader("Authorization", "Bearer " + accessToken);
 
-//   if (httpCode <= 0) {
-//     Serial.printf("HTTP request failed: %s\n",
-//                   http.errorToString(httpCode).c_str());
-//     http.end();
-//     return "";
-//   }
+  int httpCode = http.GET();
 
-//   String response = http.getString();
+  String response = http.getString();
 
-//   if (httpCode != HTTP_CODE_OK) {
-//     Serial.printf("Google Calendar HTTP error: %d\n", httpCode);
-//     Serial.println(response);
-//     http.end();
-//     return "";
-//   }
+  JSONVar doc = JSON.parse(response);
 
-//   JsonDocument doc;
-//   DeserializationError error = deserializeJson(doc, response);
+  Serial.println(doc);
 
-//   if (error) {
-//     Serial.printf("Failed to parse JSON: %s\n", error.c_str());
-//     http.end();
-//     return "";
-//   }
+  http.end();
 
-//   Serial.println(response);
-
-//   http.end();
-
-//   return response;
-// }
+  return response;
+}
