@@ -17,8 +17,9 @@
 //Define a black and white image array as a buffer for electronic paper display
 uint8_t ImageBW[27200];  //Define the buffer size based on the resolution of the electronic paper display screen
 
-unsigned long lastUpdateTime = 0;    // The timestamp of the last update time
-unsigned long lastAnalysisTime = 0;  // Last analysis timestamp
+unsigned long lastUpdateTime = 0;     // The timestamp of the last update time
+unsigned long lastAnalysisTime = 0;   // Last analysis timestamp
+unsigned long lastCalendarCheck = 0;  //checks last time called google calendar api
 //****************************************************************************************
 
 // Replace with actual city and country codes
@@ -35,6 +36,10 @@ JSONVar myObject;
 String temperature;
 String humidity;
 String city_js;
+
+//Defines variables related to Google calendar calls
+String currentEvent;
+String currentDescription;
 
 // Build URL for OpenWeatherMap API request
 String serverPath = "http://api.openweathermap.org/data/2.5/weather?q=" + city + "," + countryCode + "&APPID=" + OPENWEATHER_API_KEY + "&units=imperial";
@@ -93,6 +98,10 @@ void loop() {
     js_analysis();               // Analyze weather data to obtain temperature and humidity
     lastAnalysisTime = currentTime;
   }
+  if (currentTime - lastCalendarCheck >= 10 * 60000) {  // Execute every 30 minutes
+    calendarGet();
+    lastCalendarCheck = currentTime;
+  }
 }
 
 void clear_all() {
@@ -124,6 +133,8 @@ void Update_Display() {
   static char buff1[20];                                                                                        //Storage Year Month Day
   static char buff2[20];                                                                                        //Storage hour minute
   char buffer[40];                                                                                              // Used for storing temperature and humidity
+  char title[40];                                                                                               // Stores title of event
+  char description[40];                                                                                         // Stores description
   sprintf(buff1, "%02d/%02d/%02d", timeinfo->tm_mon + 1, timeinfo->tm_mday, (timeinfo->tm_year + 1900) % 100);  //  Storage Year、Month and Day
   int hour;
   String timeOfDay;
@@ -138,10 +149,12 @@ void Update_Display() {
     timeOfDay = "AM";
   }
   sprintf(buff2, "%02d:%02d %s", hour, timeinfo->tm_min, timeOfDay.c_str());  //Storage hour and minute
-
+  sprintf(title, "%.32s", currentEvent);                                      //stores current event
+  sprintf(description, "%.42s", currentDescription);
   //Obtain the day of the week
   const char* daysOfWeek[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
   const char* dayOfWeek = daysOfWeek[timeinfo->tm_wday];  //Store the day of the week (tmw_day represents Sunday from 0 to 6, Monday to Saturday)
+
 
   // Display new time
   EPD_ShowString(54, 120, buff1, 24, BLACK);       //  Print Year Month Day
@@ -157,6 +170,9 @@ void Update_Display() {
   snprintf(buffer, sizeof(buffer), "%s %", humidity);  // Format humidity as a string
   EPD_ShowString(310, 220, buffer, 24, BLACK);         // Display humidity
   Serial.println("* * * * * * The screen time display has been refreshed * * * * * *");
+  //Display calendar information
+  EPD_ShowString(418, 10, title, 24, BLACK);        //Dispalys summary
+  EPD_ShowString(418, 10, description, 16, BLACK);  //Displays description
 
   // update display
   EPD_Display(ImageBW);
@@ -313,7 +329,18 @@ String calendarGet() {
 
   JSONVar doc = JSON.parse(response);
 
-  Serial.println(doc);
+  currentEvent = (const char*)doc["items"][0]["summary"];
+  String summary = (const char*)doc["items"][0]["summary"];
+  if (currentEvent == "") { currentEvent= "FREEDOM !"; }
+
+
+  currentDescription = (const char*)doc["items"][0]["description"];
+  String description = (const char*)doc["items"][0]["description"];
+
+
+
+  Serial.println(summary);
+  Serial.println(currentEvent);
 
   http.end();
 
