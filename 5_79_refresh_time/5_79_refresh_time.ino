@@ -113,6 +113,7 @@ void Update_Display() {
   }
   Serial.println("----------The screen time display is about to refresh----------");
   refreshAccessToken();
+  //calendarGet();
   delay(1000);
   Serial.print("Current time: ");
   Serial.println(asctime(timeinfo));
@@ -231,6 +232,7 @@ String httpGETRequest(const char* serverName) {
   return payload;  // Return response content
 }
 
+// Gets temporary access token from google API playground
 String refreshAccessToken() {
   WiFiClientSecure client;
   HTTPClient http;
@@ -244,19 +246,95 @@ String refreshAccessToken() {
                 + "&grant_type=refresh_token";
   int httpResponseCode = http.POST(body);
   Serial.println(httpResponseCode);
-
   String response = http.getString();
-  JsonDocument doc;
-  deserializeJson(doc, response);
-  if (error) {
-    Serial.println("Failed to parse JSON");
-    return "";
-  }
+  JSONVar doc = JSON.parse(response);
+  accessToken = (const char*)doc["access_token"];
+  Serial.println(accessToken);
 
-  accessToken = doc["access_token"];
-  Serial.println(response);
 
   http.end();
 
   return response;
 }
+
+
+// Gets calendar information
+// String calendarGet() {
+//   WiFiClientSecure client;
+//   HTTPClient http;
+
+//   client.setInsecure();
+
+//   time_t now = mktime(timeinfo);
+//   time_t afterNow = now + 60;
+//   time_t beforeNow = now - 60;
+
+//   struct tm beforeInfo;
+//   struct tm afterInfo;
+
+//   localtime_r(&beforeNow, &beforeInfo);
+//   localtime_r(&afterNow, &afterInfo);
+
+//   char before[25];
+//   char after[25];
+//   char offset[6];
+
+//   strftime(before, sizeof(before), "%Y-%m-%dT%H:%M:%S", &beforeInfo);
+//   strftime(after, sizeof(after), "%Y-%m-%dT%H:%M:%S", &afterInfo);
+//   strftime(offset, sizeof(offset), "%z", timeinfo);
+
+//   // Format timezone offset: -0400 becomes -04:00
+//   String formattedOffset =
+//       String(offset).substring(0, 3) + ":" +
+//       String(offset).substring(3);
+
+//   String timestampBefore = String(before) + formattedOffset;
+//   String timestampAfter = String(after) + formattedOffset;
+
+//   // Construct the URL with query parameters
+//   String url =
+//       "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+//       "?timeMin=" + timestampBefore +
+//       "&timeMax=" + timestampAfter +
+//       "&maxResults=1";
+
+//   if (!http.begin(client, url)) {
+//     Serial.println("Failed to initialize HTTP connection");
+//     return "";
+//   }
+
+//   http.addHeader("Authorization", "Bearer " + accessToken);
+
+//   int httpCode = http.GET();
+
+//   if (httpCode <= 0) {
+//     Serial.printf("HTTP request failed: %s\n",
+//                   http.errorToString(httpCode).c_str());
+//     http.end();
+//     return "";
+//   }
+
+//   String response = http.getString();
+
+//   if (httpCode != HTTP_CODE_OK) {
+//     Serial.printf("Google Calendar HTTP error: %d\n", httpCode);
+//     Serial.println(response);
+//     http.end();
+//     return "";
+//   }
+
+//   JsonDocument doc;
+//   DeserializationError error = deserializeJson(doc, response);
+
+//   if (error) {
+//     Serial.printf("Failed to parse JSON: %s\n", error.c_str());
+//     http.end();
+//     return "";
+//   }
+
+//   Serial.println(response);
+
+//   http.end();
+
+//   return response;
+// }
