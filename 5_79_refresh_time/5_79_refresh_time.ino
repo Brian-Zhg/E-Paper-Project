@@ -314,39 +314,48 @@ String calendarGet() {
   String timestampBefore = String(before) + formattedOffset;
   String timestampAfter = String(after) + formattedOffset;
 
-  // Construct the URL with query parameters
-  String url =
-    "https://www.googleapis.com/calendar/v3/calendars/brianz12705@gmail.com/events"
-    "?timeMin="
-    + timestampBefore + "&timeMax=" + timestampAfter + "&maxResults=1";
+  String response;
+  String summary;
 
-  if (!http.begin(client, url)) {
-    Serial.println("Failed to initialize HTTP connection");
-    return "";
+  std::vector<String> calendars = calendarGetAll();
+  for (int i = 0; i < calendars.size(); i++) {
+    String url =
+      "https://www.googleapis.com/calendar/v3/calendars/" + calendars[i] + "/events"
+                                                                           "?timeMin="
+      + timestampBefore + "&timeMax=" + timestampAfter + "&maxResults=4";
+
+    if (!http.begin(client, url)) {
+      Serial.println("Failed to initialize HTTP connection");
+      return "";
+    }
+
+    http.addHeader("Authorization", "Bearer " + accessToken);
+
+    int httpCode = http.GET();
+
+    response = http.getString();
+
+    JSONVar doc = JSON.parse(response);
+
+    for (int x = 0; x < doc["items"].length(); x++) {
+      if (doc["items"][x]["start"]["date"] == null) {
+        currentEvent = (const char*)doc["items"][x]["summary"];
+        summary = (const char*)doc["items"][x]["summary"];
+        endTime = (const char*)doc["items"][x]["end"]["dateTime"];
+      }
+      else{
+        continue;
+      }
+    }
+    
+    if (endTime == null) { Serial.println("LOL nothing"); }
+    if (currentEvent != "") { break; }
   }
-
-  http.addHeader("Authorization", "Bearer " + accessToken);
-
-  int httpCode = http.GET();
-
-  String response = http.getString();
-
-  JSONVar doc = JSON.parse(response);
-
-  currentEvent = (const char*)doc["items"][0]["summary"];
-  String summary = (const char*)doc["items"][0]["summary"];
+  // Construct the URL with query parameters
   if (currentEvent == "") { currentEvent = "FREEDOM !"; }
-
-
-  currentDescription = (const char*)doc["items"][0]["description"];
-  String description = (const char*)doc["items"][0]["description"];
-
-  endTime = (const char*)doc["items"][0]["end"]["dateTime"];
-
   Serial.println(endTime);
   Serial.println(summary);
   Serial.println(currentEvent);
-
   http.end();
 
   return response;
