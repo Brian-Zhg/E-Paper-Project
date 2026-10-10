@@ -5,7 +5,9 @@
 #include "EPD.h"
 #include "pic.h"
 #include "secrets.h"
+#include <vector>
 
+std::vector<String> calendarGetAll();
 
 #include <time.h>
 
@@ -40,6 +42,7 @@ String city_js;
 //Defines variables related to Google calendar calls
 String currentEvent;
 String currentDescription;
+String endTime;
 
 // Build URL for OpenWeatherMap API request
 String serverPath = "http://api.openweathermap.org/data/2.5/weather?q=" + city + "," + countryCode + "&APPID=" + OPENWEATHER_API_KEY + "&units=imperial";
@@ -123,6 +126,7 @@ void Update_Display() {
   Serial.println("----------The screen time display is about to refresh----------");
   refreshAccessToken();
   calendarGet();
+  calendarGetAll();
   delay(1000);
   Serial.print("Current time: ");
   Serial.println(asctime(timeinfo));
@@ -149,7 +153,7 @@ void Update_Display() {
     timeOfDay = "AM";
   }
   sprintf(buff2, "%02d:%02d %s", hour, timeinfo->tm_min, timeOfDay.c_str());  //Storage hour and minute
-  sprintf(title, "%.32s", currentEvent);                                      //stores current event
+  sprintf(title, "%.32s", currentEvent.c_str());                              //stores current event
   sprintf(description, "%.42s", currentDescription);
   //Obtain the day of the week
   const char* daysOfWeek[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
@@ -312,7 +316,7 @@ String calendarGet() {
 
   // Construct the URL with query parameters
   String url =
-    "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+    "https://www.googleapis.com/calendar/v3/calendars/brianz12705@gmail.com/events"
     "?timeMin="
     + timestampBefore + "&timeMax=" + timestampAfter + "&maxResults=1";
 
@@ -331,18 +335,47 @@ String calendarGet() {
 
   currentEvent = (const char*)doc["items"][0]["summary"];
   String summary = (const char*)doc["items"][0]["summary"];
-  if (currentEvent == "") { currentEvent= "FREEDOM !"; }
+  if (currentEvent == "") { currentEvent = "FREEDOM !"; }
 
 
   currentDescription = (const char*)doc["items"][0]["description"];
   String description = (const char*)doc["items"][0]["description"];
 
+  endTime = (const char*)doc["items"][0]["end"]["dateTime"];
 
-
+  Serial.println(endTime);
   Serial.println(summary);
   Serial.println(currentEvent);
 
   http.end();
 
   return response;
+}
+
+// Gets all the calendars
+std::vector<String> calendarGetAll() {
+  WiFiClientSecure client;
+  HTTPClient http;
+  std::vector<String> calendars;
+
+  client.setInsecure();
+
+  // Construct the URL with query parameters
+  String url =
+    "https://www.googleapis.com/calendar/v3/users/me/calendarList";
+
+  http.begin(client, url);
+  http.addHeader("Authorization", "Bearer " + accessToken);
+
+  int httpCode = http.GET();
+  String response = http.getString();
+
+  JSONVar doc = JSON.parse(response);
+  for (int i = 0; i < doc["items"].length(); i++) {
+    calendars.push_back((const char*)doc["items"][i]["id"]);
+  }
+
+  http.end();
+
+  return calendars;
 }
