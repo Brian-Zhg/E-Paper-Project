@@ -69,13 +69,13 @@ void setup() {
   Paint_Clear(WHITE);
 
   // Draw partition lines
-  EPD_DrawLine(0, 150, 792, 150, BLACK);               // Draw a horizontal line
-  EPD_DrawLine(0, 113, 408, 113, BLACK);               // Draw a horizontal line below time
-  EPD_DrawLine(204, 113, 204, 150, BLACK);             // Draw a vertical line dividing day and DOTW
-  EPD_DrawLine(408, 0, 408, 270, BLACK);               // Draw a vertical line (next to time)
-  EPD_DrawRectangle(408, 150, 792, 194, BLACK, true);  // Makes dark square
-  EPD_DrawLine(600, 150, 600, 194, WHITE);             // Makes white line seperating time end and time remain
-  EPD_DrawLine(600, 195, 600, 270, BLACK);             // Makes black line seperating time end and time remain
+   EPD_DrawLine(0, 150, 792, 150, BLACK);               // Draw a horizontal line
+   EPD_DrawLine(0, 113, 408, 113, BLACK);               // Draw a horizontal line below time
+   EPD_DrawLine(204, 113, 204, 150, BLACK);             // Draw a vertical line dividing day and DOTW
+   EPD_DrawLine(408, 0, 408, 270, BLACK);               // Draw a vertical line (next to time)
+   EPD_DrawRectangle(408, 150, 790, 194, BLACK, true);  // Makes dark square
+   EPD_DrawLine(600, 150, 600, 194, WHITE);             // Makes white line seperating time end and time remain
+   EPD_DrawLine(600, 195, 600, 270, BLACK);             // Makes black line seperating time end and time remain
 
   EPD_ShowPicture(0, 160, pic_temp_X, pic_temp_Y, gImage_pic_temp, WHITE);    //  Display temperature icon
   EPD_ShowPicture(200, 152, pic_humi_X, pic_humi_Y, gImage_pic_humi, WHITE);  //  Display humidity icon
