@@ -69,10 +69,13 @@ void setup() {
   Paint_Clear(WHITE);
 
   // Draw partition lines
-  EPD_DrawLine(0, 150, 792, 150, BLACK);    // Draw a horizontal line
-  EPD_DrawLine(0, 113, 408, 113, BLACK);    // Draw a horizontal line below time
-  EPD_DrawLine(204, 113, 204, 150, BLACK);  // Draw a vertical line dividing day and DOTW
-  EPD_DrawLine(408, 0, 408, 270, BLACK);    // Draw a vertical line (next to time)
+  EPD_DrawLine(0, 150, 792, 150, BLACK);               // Draw a horizontal line
+  EPD_DrawLine(0, 113, 408, 113, BLACK);               // Draw a horizontal line below time
+  EPD_DrawLine(204, 113, 204, 150, BLACK);             // Draw a vertical line dividing day and DOTW
+  EPD_DrawLine(408, 0, 408, 270, BLACK);               // Draw a vertical line (next to time)
+  EPD_DrawRectangle(408, 150, 792, 194, BLACK, true);  // Makes dark square
+  EPD_DrawLine(600, 150, 600, 194, WHITE);             // Makes white line seperating time end and time remain
+  EPD_DrawLine(600, 195, 600, 270, BLACK);             // Makes black line seperating time end and time remain
 
   EPD_ShowPicture(0, 160, pic_temp_X, pic_temp_Y, gImage_pic_temp, WHITE);    //  Display temperature icon
   EPD_ShowPicture(200, 152, pic_humi_X, pic_humi_Y, gImage_pic_humi, WHITE);  //  Display humidity icon
@@ -134,11 +137,12 @@ void Update_Display() {
   Serial.println(temperature);
 
   //Update time
-  static char buff1[20];                                                                                        //Storage Year Month Day
-  static char buff2[20];                                                                                        //Storage hour minute
-  char buffer[40];                                                                                              // Used for storing temperature and humidity
-  char title[40];                                                                                               // Stores title of event
-  char description[40];                                                                                         // Stores description
+  static char buff1[20];  //Storage Year Month Day
+  static char buff2[20];  //Storage hour minute
+  char buffer[40];        // Used for storing temperature and humidity
+  char title[40];         // Stores title of event
+  char description[40];   // Stores description
+
   sprintf(buff1, "%02d/%02d/%02d", timeinfo->tm_mon + 1, timeinfo->tm_mday, (timeinfo->tm_year + 1900) % 100);  //  Storage Year、Month and Day
   int hour;
   String timeOfDay;
@@ -175,8 +179,11 @@ void Update_Display() {
   EPD_ShowString(310, 220, buffer, 24, BLACK);         // Display humidity
   Serial.println("* * * * * * The screen time display has been refreshed * * * * * *");
   //Display calendar information
-  EPD_ShowString(418, 10, title, 24, BLACK);        //Dispalys summary
-  EPD_ShowString(418, 10, description, 16, BLACK);  //Displays description
+  EPD_ShowString(418, 10, title, 24, BLACK);             // Dispalys summary
+  EPD_ShowString(418, 10, description, 16, BLACK);       // Displays description
+  EPD_ShowString(456, 160, "Time End", 24, WHITE);       // Time end text
+  EPD_ShowString(642, 160, "Time Left", 24, WHITE);      // Time left text
+  EPD_ShowString(456, 219, endTime.c_str(), 24, BLACK);  // Displays Time end
 
   // update display
   EPD_Display(ImageBW);
@@ -299,9 +306,9 @@ String calendarGet() {
   localtime_r(&beforeNow, &beforeInfo);
   localtime_r(&afterNow, &afterInfo);
 
-  int endHour;    //parsing through api time for hour
+  int endHour = 0;   //parsing through api time for hour
   String endMinute;  //parsing through api time for minutes
-  bool tod;       //boolean for time of day true ? AM; false ? PM
+  bool tod;          //boolean for time of day true ? AM; false ? PM
 
   char before[25];
   char after[25];
@@ -351,37 +358,32 @@ String calendarGet() {
       }
     }
 
+    Serial.println("End Time: " + endTime);
+    if (endTime != "") {
+      endHour = atoi(endTime.substring(11, 13).c_str());
+      endMinute = endTime.substring(14, 16);
+      if (endHour == 0) {
+      endHour = 12;
+      tod = true;
+    } else if (endHour > 12) {
+      endHour -= 12;
+      tod = false;
+    } else {
+      tod = true;
+    }
+    endTime = String(endHour) + ":" + String(endMinute);
+    if (tod) {
+      endTime = endTime + " AM";
+    } else {
+      endTime = endTime + " PM";
+    }
+    }
+
+    
     if (currentEvent != "") { break; }
   }
   // Construct the URL with query parameters
   if (currentEvent == "") { currentEvent = "FREEDOM !"; }
-  Serial.println(endTime);
-  if (endTime != "") {
-    endHour = atoi(endTime.substring(11, 13).c_str());
-    endMinute = endTime.substring(14, 16);
-  }
-
-  if (endHour == 0) {
-    endHour = 12;
-    tod = true;
-  } else if (endHour > 12) {
-    endHour -= 12;
-    tod = false;
-  }else{
-    tod = true;
-  }
-  endTime = String(endHour) + ":" + String(endMinute);
-  if(tod){
-    endTime = endTime + " AM";
-  }
-  else{
-    endTime = endTime + " PM";
-  }
-
-  Serial.println(endHour);
-  Serial.println(endMinute);
-  Serial.println(endTime);
-
 
   Serial.println(summary);
   Serial.println(currentEvent);
