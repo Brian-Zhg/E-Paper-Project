@@ -299,6 +299,10 @@ String calendarGet() {
   localtime_r(&beforeNow, &beforeInfo);
   localtime_r(&afterNow, &afterInfo);
 
+  int endHour;    //parsing through api time for hour
+  String endMinute;  //parsing through api time for minutes
+  bool tod;       //boolean for time of day true ? AM; false ? PM
+
   char before[25];
   char after[25];
   char offset[6];
@@ -342,18 +346,43 @@ String calendarGet() {
         currentEvent = (const char*)doc["items"][x]["summary"];
         summary = (const char*)doc["items"][x]["summary"];
         endTime = (const char*)doc["items"][x]["end"]["dateTime"];
-      }
-      else{
+      } else {
         continue;
       }
     }
-    
-    if (endTime == null) { Serial.println("LOL nothing"); }
+
     if (currentEvent != "") { break; }
   }
   // Construct the URL with query parameters
   if (currentEvent == "") { currentEvent = "FREEDOM !"; }
   Serial.println(endTime);
+  if (endTime != "") {
+    endHour = atoi(endTime.substring(11, 13).c_str());
+    endMinute = endTime.substring(14, 16);
+  }
+
+  if (endHour == 0) {
+    endHour = 12;
+    tod = true;
+  } else if (endHour > 12) {
+    endHour -= 12;
+    tod = false;
+  }else{
+    tod = true;
+  }
+  endTime = String(endHour) + ":" + String(endMinute);
+  if(tod){
+    endTime = endTime + " AM";
+  }
+  else{
+    endTime = endTime + " PM";
+  }
+
+  Serial.println(endHour);
+  Serial.println(endMinute);
+  Serial.println(endTime);
+
+
   Serial.println(summary);
   Serial.println(currentEvent);
   http.end();
