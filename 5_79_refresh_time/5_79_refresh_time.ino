@@ -43,6 +43,8 @@ String city_js;
 String currentEvent;
 String currentDescription;
 String endTime;
+String rawTime;
+String timeLeft;
 
 // Build URL for OpenWeatherMap API request
 String serverPath = "http://api.openweathermap.org/data/2.5/weather?q=" + city + "," + countryCode + "&APPID=" + OPENWEATHER_API_KEY + "&units=imperial";
@@ -183,8 +185,35 @@ void Update_Display() {
   EPD_ShowString(418, 10, description, 16, BLACK);       // Displays description
   EPD_ShowString(456, 160, "Time End", 24, WHITE);       // Time end text
   EPD_ShowString(642, 160, "Time Left", 24, WHITE);      // Time left text
-  EPD_ShowString(456, 219, endTime.c_str(), 24, BLACK);  // Displays Time end
+  if(endTime != ""){
+    EPD_ShowString(456, 219, endTime.c_str(), 24, BLACK);  // Displays Time end
+  }
+  else{
+    EPD_DrawRectangle(456, 207, 552, 243, WHITE, true);  // Makes dark square
+  }
+  //convert times to minutes
+  int tempTime = (atoi(rawTime.substring(8,10).c_str())*1440 + atoi(rawTime.substring(11, 13).c_str())*60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_mday)*1440 + (timeinfo->tm_hour)*60 + timeinfo->tm_min);
+  timeLeft = "";
+  if(tempTime > 60){
+    timeLeft += String(tempTime/60) + " hr ";
+  }
+  if(tempTime > 1)
+  {
+    timeLeft += String(tempTime%60) + " mins";
+  }
+  
+  EPD_ShowString(695-(timeLeft.length()*6), 219, timeLeft.c_str(), 24, BLACK);  // Displays Time left
+  if(timeLeft == ""){
+    EPD_DrawRectangle(605,200,761, 260, WHITE, TRUE);
+  }
 
+  Serial.println("Raw Hour: "+rawTime.substring(11, 13));
+  Serial.println("Raw Minute: "+rawTime.substring(14, 16));
+  Serial.println("Raw day:" + rawTime.substring(8,10));
+  Serial.println("Current Hour: " + String(timeinfo->tm_hour));
+  Serial.println("Current Minute: " + String(timeinfo->tm_min));
+  Serial.println("Current Day: " + String(timeinfo->tm_mday));
+   
   // update display
   EPD_Display(ImageBW);
   EPD_PartUpdate();
@@ -309,6 +338,7 @@ String calendarGet() {
   int endHour = 0;   //parsing through api time for hour
   String endMinute;  //parsing through api time for minutes
   bool tod;          //boolean for time of day true ? AM; false ? PM
+  endTime = "";      // Resets time 
 
   char before[25];
   char after[25];
@@ -362,6 +392,7 @@ String calendarGet() {
     if (endTime != "") {
       endHour = atoi(endTime.substring(11, 13).c_str());
       endMinute = endTime.substring(14, 16);
+      rawTime = endTime;
       if (endHour == 0) {
       endHour = 12;
       tod = true;
@@ -378,6 +409,7 @@ String calendarGet() {
       endTime = endTime + " PM";
     }
     }
+    Serial.println("Raw Time: " + rawTime);
 
     
     if (currentEvent != "") { break; }
