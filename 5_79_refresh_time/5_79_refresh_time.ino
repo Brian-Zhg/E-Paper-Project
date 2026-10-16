@@ -185,6 +185,7 @@ void Update_Display() {
   EPD_ShowString(310, 220, buffer, 24, BLACK);         // Display humidity
   Serial.println("* * * * * * The screen time display has been refreshed * * * * * *");
   //Display calendar information
+  EPD_DrawRectangle(410, 60, 790, 140, WHITE, true);                // Clears area
   EPD_ShowString(600 - (6 * strlen(title)), 88, title, 24, BLACK);  // Dispalys summary
   if (title == "FREEDOM !") { clearTime(); }
   EPD_ShowString(456, 160, "Time End", 24, WHITE);   // Time end text
@@ -195,19 +196,20 @@ void Update_Display() {
     EPD_DrawRectangle(456, 207, 552, 243, WHITE, true);  // Clears area
   }
   //convert times to minutes
-  int tempTime = (atoi(rawTime.substring(8, 10).c_str()) * 1440 + atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_mday) * 1440 + (timeinfo->tm_hour) * 60 + timeinfo->tm_min);
-  timeLeft = "";
-  if (tempTime > 60) {
-    timeLeft += String(tempTime / 60) + " hr ";
-  }
-  if (tempTime > 1) {
-    timeLeft += String(tempTime % 60) + " mins";
+  if (title != "FREEDOM !") {
+    int tempTime = (atoi(rawTime.substring(8, 10).c_str()) * 1440 + atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_mday) * 1440 + (timeinfo->tm_hour) * 60 + timeinfo->tm_min);
+    timeLeft = "";
+    if (tempTime >= 60) {
+      timeLeft += String(tempTime / 60) + " hr ";
+    }
+    if (tempTime > 1) {
+      timeLeft += String(tempTime % 60) + " mins";
+    }
   }
 
+
+  EPD_DrawRectangle(605, 200, 761, 260, WHITE, true);
   EPD_ShowString(695 - (timeLeft.length() * 6), 219, timeLeft.c_str(), 24, BLACK);  // Displays Time left
-  if (timeLeft == "") {
-    EPD_DrawRectangle(605, 200, 761, 260, WHITE, true);
-  }
 
   Serial.println("Raw Hour: " + rawTime.substring(11, 13));
   Serial.println("Raw Minute: " + rawTime.substring(14, 16));
