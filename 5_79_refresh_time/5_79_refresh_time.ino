@@ -187,7 +187,12 @@ void Update_Display() {
   //Display calendar information
   EPD_DrawRectangle(410, 60, 790, 140, WHITE, true);                // Clears area
   EPD_ShowString(600 - (6 * strlen(title)), 88, title, 24, BLACK);  // Dispalys summary
-  if (title == "FREEDOM !") { clearTime(); }
+  Serial.println("Title:");
+  Serial.print(title);
+  Serial.println();
+  if (strcmp(title, "FREEDOM !") == 0) {
+    clearTime();
+  }
   EPD_ShowString(456, 160, "Time End", 24, WHITE);   // Time end text
   EPD_ShowString(642, 160, "Time Left", 24, WHITE);  // Time left text
   if (endTime != "") {
@@ -196,7 +201,8 @@ void Update_Display() {
     EPD_DrawRectangle(456, 207, 552, 243, WHITE, true);  // Clears area
   }
   //convert times to minutes
-  if (title != "FREEDOM !") {
+  if (strcmp(title, "FREEDOM !") != 0) {
+    Serial.println("this is true?");
     int tempTime = (atoi(rawTime.substring(8, 10).c_str()) * 1440 + atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_mday) * 1440 + (timeinfo->tm_hour) * 60 + timeinfo->tm_min);
     timeLeft = "";
     if (tempTime >= 60) {
@@ -205,18 +211,20 @@ void Update_Display() {
     if (tempTime > 1) {
       timeLeft += String(tempTime % 60) + " mins";
     }
+  } else {
+    timeLeft = "";
   }
 
 
   EPD_DrawRectangle(605, 200, 761, 260, WHITE, true);
   EPD_ShowString(695 - (timeLeft.length() * 6), 219, timeLeft.c_str(), 24, BLACK);  // Displays Time left
 
-  Serial.println("Raw Hour: " + rawTime.substring(11, 13));
-  Serial.println("Raw Minute: " + rawTime.substring(14, 16));
-  Serial.println("Raw day:" + rawTime.substring(8, 10));
-  Serial.println("Current Hour: " + String(timeinfo->tm_hour));
-  Serial.println("Current Minute: " + String(timeinfo->tm_min));
-  Serial.println("Current Day: " + String(timeinfo->tm_mday));
+  // Serial.println("Raw Hour: " + rawTime.substring(11, 13));
+  // Serial.println("Raw Minute: " + rawTime.substring(14, 16));
+  // Serial.println("Raw day:" + rawTime.substring(8, 10));
+  // Serial.println("Current Hour: " + String(timeinfo->tm_hour));
+  // Serial.println("Current Minute: " + String(timeinfo->tm_min));
+  // Serial.println("Current Day: " + String(timeinfo->tm_mday));
 
   // update display
   EPD_Display(ImageBW);
@@ -305,6 +313,8 @@ String refreshAccessToken() {
                 + "&refresh_token=" + String(GOOGLE_REFRESH_TOKEN)
                 + "&grant_type=refresh_token";
   int httpResponseCode = http.POST(body);
+  // Serial.print("Token HTTP Status Code: ");
+  // Serial.println(httpResponseCode);
 
   String response = http.getString();
 
@@ -380,6 +390,8 @@ String calendarGet() {
     http.addHeader("Authorization", "Bearer " + accessToken);
 
     int httpCode = http.GET();
+    Serial.print("Calendar HTTP Status Code: ");
+    Serial.println(httpCode);
 
     response = http.getString();
 
@@ -390,12 +402,9 @@ String calendarGet() {
         currentEvent = (const char*)doc["items"][x]["summary"];
         summary = (const char*)doc["items"][x]["summary"];
         endTime = (const char*)doc["items"][x]["end"]["dateTime"];
-      } else {
-        continue;
+        break;
       }
     }
-
-    Serial.println("End Time: " + endTime);
     if (endTime != "") {
       endHour = atoi(endTime.substring(11, 13).c_str());
       endMinute = endTime.substring(14, 16);
@@ -416,12 +425,13 @@ String calendarGet() {
         endTime = endTime + " PM";
       }
     }
-
-
+    http.end();
     if (currentEvent != "") { break; }
   }
 
-  if (currentEvent == "") { currentEvent = "FREEDOM !"; }
+  if (currentEvent == "") {
+    currentEvent = "FREEDOM !";
+  }
 
   http.end();
 
@@ -444,7 +454,6 @@ std::vector<String> calendarGetAll() {
   http.addHeader("Authorization", "Bearer " + accessToken);
   int httpCode = http.GET();
   String response = http.getString();
-
 
   JSONVar doc = JSON.parse(response);
 
