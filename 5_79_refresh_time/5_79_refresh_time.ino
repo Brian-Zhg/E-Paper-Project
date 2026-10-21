@@ -5,6 +5,7 @@
 #include "EPD.h"
 #include "pic.h"
 #include "secrets.h"
+#include "cert.h"
 #include <vector>
 
 std::vector<String> calendarGetAll();
@@ -95,6 +96,29 @@ void setup() {
   EPD_Clear_R26A6H();  // Write the first frame into the 26h register to ensure that the screen does not flicker during refresh
   js_analysis();
   Update_Display();
+  //test
+  WiFiClientSecure testClient;
+  struct tm timeinfo;
+
+  if (getLocalTime(&timeinfo)) {
+    Serial.println(&timeinfo, "%Y-%m-%d %H:%M:%S");
+  } else {
+    Serial.println("Time not synchronized");
+  }
+  testClient.setCACert(root_ca);
+
+  if (testClient.connect("oauth2.googleapis.com", 443)) {
+    Serial.println("Google HTTPS connection succeeded");
+    testClient.stop();
+  } else {
+    Serial.println("Google HTTPS connection failed");
+
+    char errorBuffer[200];
+    int errorCode = testClient.lastError(errorBuffer, sizeof(errorBuffer));
+
+    Serial.printf("TLS error code: %d\n", errorCode);
+    Serial.println(errorBuffer);
+  }
 }
 
 void loop() {
@@ -203,7 +227,7 @@ void Update_Display() {
   //convert times to minutes
   if (strcmp(title, "FREEDOM !") != 0) {
     Serial.println("this is true?");
-    int tempTime = (atoi(rawTime.substring(8, 10).c_str()) * 1440 + atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_mday) * 1440 + (timeinfo->tm_hour) * 60 + timeinfo->tm_min);
+    int tempTime = ((atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_hour) * 60 + timeinfo->tm_min));
     timeLeft = "";
     if (tempTime >= 60) {
       timeLeft += String(tempTime / 60) + " hr ";
@@ -305,7 +329,10 @@ String refreshAccessToken() {
   WiFiClientSecure client;
   HTTPClient http;
 
-  client.setInsecure();
+  client.setCACert(root_ca);
+  //client.setInsecure();
+  Serial.println(WiFi.status());
+  Serial.println(WiFi.localIP());
   http.begin(client, "https://oauth2.googleapis.com/token");
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
   String body = "client_id=" + String(GOOGLE_CLIENT_ID)
@@ -313,8 +340,11 @@ String refreshAccessToken() {
                 + "&refresh_token=" + String(GOOGLE_REFRESH_TOKEN)
                 + "&grant_type=refresh_token";
   int httpResponseCode = http.POST(body);
-  // Serial.print("Token HTTP Status Code: ");
-  // Serial.println(httpResponseCode);
+  if (httpResponseCode < 0) {
+    Serial.println(http.errorToString(httpResponseCode));
+  }
+  Serial.print("Token HTTP Status Code: ");
+  Serial.println(httpResponseCode);
 
   String response = http.getString();
 
@@ -334,7 +364,7 @@ String calendarGet() {
 
   currentEvent = "";
 
-  client.setInsecure();
+  client.setCACert(root_ca);
   struct tm timeinfo;
 
   if (!getLocalTime(&timeinfo)) {
@@ -406,6 +436,8 @@ String calendarGet() {
       }
     }
     if (endTime != "") {
+      Serial.print("Out time");
+      Serial.println(endTime);
       endHour = atoi(endTime.substring(11, 13).c_str());
       endMinute = endTime.substring(14, 16);
       rawTime = endTime;

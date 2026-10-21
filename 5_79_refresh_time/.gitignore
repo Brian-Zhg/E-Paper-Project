@@ -1,5 +1,6 @@
 # Private credentials
 secrets.h
+cert.h
 
 # Environment variables
 .env
