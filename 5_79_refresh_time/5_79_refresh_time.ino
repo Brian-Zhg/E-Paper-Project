@@ -12,12 +12,14 @@ std::vector<String> calendarGetAll();
 
 #include <time.h>
 
-#define pic_temp_X 216   //The width of the resolution of the temperature icon
-#define pic_temp_Y 64    //The height of the resolution of the temperature icon
-#define pic_humi_X 192   //The width c of the resolution of the humidity icon
-#define pic_humi_Y 88    //The height c of the resolution of the humidity icon
-#define pic_event_X 168  //The width c of the resolution of the calendar icon
-#define pic_event_Y 48   //The width c of the resolution of the calendar icon
+#define pic_temp_X 216     //The width of the resolution of the temperature icon
+#define pic_temp_Y 64      //The height of the resolution of the temperature icon
+#define pic_humi_X 192     //The width c of the resolution of the humidity icon
+#define pic_humi_Y 88      //The height c of the resolution of the humidity icon
+#define pic_event_X 168    //The width c of the resolution of the calendar icon
+#define pic_event_Y 48     //The width c of the resolution of the calendar icon
+#define pic_freedom_X 240  //The width c of the resolution of the freedom pic
+#define pic_freedom_Y 240  //The width c of the resolution of the freedom pic
 
 
 //Define a black and white image array as a buffer for electronic paper display
@@ -73,20 +75,7 @@ void setup() {
   Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
   Paint_Clear(WHITE);
 
-  // Draw partition lines
-  EPD_DrawLine(0, 150, 792, 150, BLACK);               // Draw a horizontal line
-  EPD_DrawLine(0, 113, 408, 113, BLACK);               // Draw a horizontal line below time
-  EPD_DrawLine(204, 113, 204, 150, BLACK);             // Draw a vertical line dividing day and DOTW
-  EPD_DrawLine(408, 0, 408, 270, BLACK);               // Draw a vertical line (next to time)
-  EPD_DrawRectangle(408, 150, 790, 194, BLACK, true);  // Makes dark square
-  EPD_DrawRectangle(408, 0, 790, 48, BLACK, true);     // Makes dark square for event image
-  EPD_DrawLine(600, 150, 600, 194, WHITE);             // Makes white line seperating time end and time remain
-  EPD_DrawLine(600, 195, 600, 270, BLACK);             // Makes black line seperating time end and time remain
-
-  EPD_ShowPicture(0, 160, pic_temp_X, pic_temp_Y, gImage_pic_temp, WHITE);        //  Display temperature icon
-  EPD_ShowPicture(200, 152, pic_humi_X, pic_humi_Y, gImage_pic_humi, WHITE);      //  Display humidity icon
-  EPD_ShowPicture(515, 0, pic_event_X, pic_event_Y, gImage_currentEvent, WHITE);  //  Display event icon
-  EPD_DrawRectangle(675, 0, 790, 48, BLACK, true);                                // Makes dark square
+  borders();
 
   const char* ntpServer = "pool.ntp.org";  //The name of the server
   configTime(-4 * 3600, 0, ntpServer);     // time zone
@@ -96,29 +85,7 @@ void setup() {
   EPD_Clear_R26A6H();  // Write the first frame into the 26h register to ensure that the screen does not flicker during refresh
   js_analysis();
   Update_Display();
-  //test
-  WiFiClientSecure testClient;
-  struct tm timeinfo;
 
-  if (getLocalTime(&timeinfo)) {
-    Serial.println(&timeinfo, "%Y-%m-%d %H:%M:%S");
-  } else {
-    Serial.println("Time not synchronized");
-  }
-  testClient.setCACert(root_ca);
-
-  if (testClient.connect("oauth2.googleapis.com", 443)) {
-    Serial.println("Google HTTPS connection succeeded");
-    testClient.stop();
-  } else {
-    Serial.println("Google HTTPS connection failed");
-
-    char errorBuffer[200];
-    int errorCode = testClient.lastError(errorBuffer, sizeof(errorBuffer));
-
-    Serial.printf("TLS error code: %d\n", errorCode);
-    Serial.println(errorBuffer);
-  }
 }
 
 void loop() {
@@ -162,93 +129,88 @@ void Update_Display() {
   calendarGetAll();
   calendarGet();
   delay(1000);
-  Serial.print("Current time: ");
-  Serial.println(asctime(timeinfo));
-  Serial.print("Temperature: ");
-  Serial.println(temperature);
 
   //Update time
   static char buff1[20];  //Storage Year Month Day
   static char buff2[20];  //Storage hour minute
   char buffer[40];        // Used for storing temperature and humidity
   char title[40];         // Stores title of event
-
-  sprintf(buff1, "%02d/%02d/%02d", timeinfo->tm_mon + 1, timeinfo->tm_mday, (timeinfo->tm_year + 1900) % 100);  //  Storage Year、Month and Day
-  int hour;
-  String timeOfDay;
-  if (timeinfo->tm_hour > 12) {
-    hour = (timeinfo->tm_hour) - 12;
-    timeOfDay = "PM";
-  } else if (timeinfo->tm_hour == 0) {
-    hour = 12;
-    timeOfDay = "AM";
+  if (timeinfo->tm_hour > 20 || timeinfo->tm_hour < 7) {
+    Paint_Clear(WHITE);
+    EPD_ShowPicture(396-(pic_freedom_X/2), 135-(pic_freedom_Y/2), pic_freedom_X, pic_freedom_Y, gImage_freedom, WHITE);
   } else {
-    hour = timeinfo->tm_hour;
-    timeOfDay = "AM";
-  }
-  sprintf(buff2, "%02d:%02d %s", hour, timeinfo->tm_min, timeOfDay.c_str());  //Storage hour and minute
-  sprintf(title, "%.32s", currentEvent.c_str());                              //stores current event
-  //Obtain the day of the week
-  const char* daysOfWeek[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
-  const char* dayOfWeek = daysOfWeek[timeinfo->tm_wday];  //Store the day of the week (tmw_day represents Sunday from 0 to 6, Monday to Saturday)
-
-
-  // Display new time
-  EPD_ShowString(54, 120, buff1, 24, BLACK);                                 //  Print Year Month Day
-  EPD_ShowString(0, 10, buff2, 96, BLACK);                                   //  Printing time
-  EPD_DrawRectangle(214, 120, 398, 144, WHITE, true);                        //  Clears block before printing day
-  EPD_ShowString(306 - (strlen(dayOfWeek) * 6), 120, dayOfWeek, 24, BLACK);  //  Print the day of the week
-  //  Display temperature
-  memset(buffer, 0, sizeof(buffer));
-  snprintf(buffer, sizeof(buffer), "%s F", temperature);  // Format temperature as a string
-  //start 110
-  EPD_ShowString(110, 220, buffer, 24, BLACK);  //  Display temperature
-  // Display humidity
-  memset(buffer, 0, sizeof(buffer));
-  snprintf(buffer, sizeof(buffer), "%s %", humidity);  // Format humidity as a string
-  EPD_ShowString(310, 220, buffer, 24, BLACK);         // Display humidity
-  Serial.println("* * * * * * The screen time display has been refreshed * * * * * *");
-  //Display calendar information
-  EPD_DrawRectangle(410, 60, 790, 140, WHITE, true);                // Clears area
-  EPD_ShowString(600 - (6 * strlen(title)), 88, title, 24, BLACK);  // Dispalys summary
-  Serial.println("Title:");
-  Serial.print(title);
-  Serial.println();
-  if (strcmp(title, "FREEDOM !") == 0) {
-    clearTime();
-  }
-  EPD_ShowString(456, 160, "Time End", 24, WHITE);   // Time end text
-  EPD_ShowString(642, 160, "Time Left", 24, WHITE);  // Time left text
-  if (endTime != "") {
-    EPD_ShowString(456, 219, endTime.c_str(), 24, BLACK);  // Displays Time end
-  } else {
-    EPD_DrawRectangle(456, 207, 552, 243, WHITE, true);  // Clears area
-  }
-  //convert times to minutes
-  if (strcmp(title, "FREEDOM !") != 0) {
-    Serial.println("this is true?");
-    int tempTime = ((atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_hour) * 60 + timeinfo->tm_min));
-    timeLeft = "";
-    if (tempTime >= 60) {
-      timeLeft += String(tempTime / 60) + " hr ";
+    Paint_Clear(WHITE);
+    borders();
+    sprintf(buff1, "%02d/%02d/%02d", timeinfo->tm_mon + 1, timeinfo->tm_mday, (timeinfo->tm_year + 1900) % 100);  //  Storage Year、Month and Day
+    int hour;
+    String timeOfDay;
+    if (timeinfo->tm_hour > 12) {
+      hour = (timeinfo->tm_hour) - 12;
+      timeOfDay = "PM";
+    } else if (timeinfo->tm_hour == 0) {
+      hour = 12;
+      timeOfDay = "AM";
+    } else {
+      hour = timeinfo->tm_hour;
+      timeOfDay = "AM";
     }
-    if (tempTime > 1) {
-      timeLeft += String(tempTime % 60) + " mins";
+    sprintf(buff2, "%02d:%02d %s", hour, timeinfo->tm_min, timeOfDay.c_str());  //Storage hour and minute
+    sprintf(title, "%.32s", currentEvent.c_str());                              //stores current event
+    //Obtain the day of the week
+    const char* daysOfWeek[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    const char* dayOfWeek = daysOfWeek[timeinfo->tm_wday];  //Store the day of the week (tmw_day represents Sunday from 0 to 6, Monday to Saturday)
+
+
+    // Display new time
+    EPD_ShowString(54, 120, buff1, 24, BLACK);                                 //  Print Year Month Day
+    EPD_ShowString(0, 10, buff2, 96, BLACK);                                   //  Printing time
+    EPD_DrawRectangle(214, 120, 398, 144, WHITE, true);                        //  Clears block before printing day
+    EPD_ShowString(306 - (strlen(dayOfWeek) * 6), 120, dayOfWeek, 24, BLACK);  //  Print the day of the week
+    //  Display temperature
+    memset(buffer, 0, sizeof(buffer));
+    snprintf(buffer, sizeof(buffer), "%s F", temperature);  // Format temperature as a string
+    //start 110
+    EPD_ShowString(110, 220, buffer, 24, BLACK);  //  Display temperature
+    // Display humidity
+    memset(buffer, 0, sizeof(buffer));
+    snprintf(buffer, sizeof(buffer), "%s %", humidity);  // Format humidity as a string
+    EPD_ShowString(310, 220, buffer, 24, BLACK);         // Display humidity
+    Serial.println("* * * * * * The screen time display has been refreshed * * * * * *");
+    //Display calendar information
+    EPD_DrawRectangle(410, 60, 790, 140, WHITE, true);                // Clears area
+    EPD_ShowString(600 - (6 * strlen(title)), 88, title, 24, BLACK);  // Dispalys summary
+    Serial.println("Title:");
+    Serial.print(title);
+    Serial.println();
+    if (strcmp(title, "FREEDOM !") == 0) {
+      clearTime();
     }
-  } else {
-    timeLeft = "";
+    EPD_ShowString(456, 160, "Time End", 24, WHITE);   // Time end text
+    EPD_ShowString(642, 160, "Time Left", 24, WHITE);  // Time left text
+    if (endTime != "") {
+      EPD_ShowString(456, 219, endTime.c_str(), 24, BLACK);  // Displays Time end
+    } else {
+      EPD_DrawRectangle(456, 207, 552, 243, WHITE, true);  // Clears area
+    }
+    //convert times to minutes
+    if (strcmp(title, "FREEDOM !") != 0) {
+      Serial.println("this is true?");
+      int tempTime = ((atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_hour) * 60 + timeinfo->tm_min));
+      timeLeft = "";
+      if (tempTime >= 60) {
+        timeLeft += String(tempTime / 60) + " hr ";
+      }
+      if (tempTime > 1) {
+        timeLeft += String(tempTime % 60) + " mins";
+      }
+    } else {
+      timeLeft = "";
+    }
+
+
+    EPD_DrawRectangle(605, 200, 761, 260, WHITE, true);
+    EPD_ShowString(695 - (timeLeft.length() * 6), 219, timeLeft.c_str(), 24, BLACK);  // Displays Time left
   }
-
-
-  EPD_DrawRectangle(605, 200, 761, 260, WHITE, true);
-  EPD_ShowString(695 - (timeLeft.length() * 6), 219, timeLeft.c_str(), 24, BLACK);  // Displays Time left
-
-  // Serial.println("Raw Hour: " + rawTime.substring(11, 13));
-  // Serial.println("Raw Minute: " + rawTime.substring(14, 16));
-  // Serial.println("Raw day:" + rawTime.substring(8, 10));
-  // Serial.println("Current Hour: " + String(timeinfo->tm_hour));
-  // Serial.println("Current Minute: " + String(timeinfo->tm_min));
-  // Serial.println("Current Day: " + String(timeinfo->tm_mday));
 
   // update display
   EPD_Display(ImageBW);
@@ -500,4 +462,23 @@ std::vector<String> calendarGetAll() {
 void clearTime() {
   EPD_DrawRectangle(418, 204, 590, 260, WHITE, true);
   EPD_DrawRectangle(610, 204, 790, 260, WHITE, true);
+}
+
+
+// Set up borders
+void borders() {
+  // Draw partition lines
+  EPD_DrawLine(0, 150, 792, 150, BLACK);               // Draw a horizontal line
+  EPD_DrawLine(0, 113, 408, 113, BLACK);               // Draw a horizontal line below time
+  EPD_DrawLine(204, 113, 204, 150, BLACK);             // Draw a vertical line dividing day and DOTW
+  EPD_DrawLine(408, 0, 408, 270, BLACK);               // Draw a vertical line (next to time)
+  EPD_DrawRectangle(408, 150, 790, 194, BLACK, true);  // Makes dark square
+  EPD_DrawRectangle(408, 0, 790, 48, BLACK, true);     // Makes dark square for event image
+  EPD_DrawLine(600, 150, 600, 194, WHITE);             // Makes white line seperating time end and time remain
+  EPD_DrawLine(600, 195, 600, 270, BLACK);             // Makes black line seperating time end and time remain
+
+  EPD_ShowPicture(0, 160, pic_temp_X, pic_temp_Y, gImage_pic_temp, WHITE);        //  Display temperature icon
+  EPD_ShowPicture(200, 152, pic_humi_X, pic_humi_Y, gImage_pic_humi, WHITE);      //  Display humidity icon
+  EPD_ShowPicture(515, 0, pic_event_X, pic_event_Y, gImage_currentEvent, WHITE);  //  Display event icon
+  EPD_DrawRectangle(675, 0, 790, 48, BLACK, true);                                // Makes dark square
 }
