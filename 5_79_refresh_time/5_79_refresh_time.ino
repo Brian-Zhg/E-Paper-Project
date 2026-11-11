@@ -78,14 +78,15 @@ void setup() {
   borders();
 
   const char* ntpServer = "pool.ntp.org";  //The name of the server
-  configTime(-4 * 3600, 0, ntpServer);     // time zone
-  delay(3000);                             //  Waiting - Update Time
+  const char* timezone = "EST5EDT,M3.2.0/2,M11.1.0/2";
+
+  configTzTime(timezone, ntpServer);// time zone
+  delay(3000);                          //  Waiting - Update Time
 
   clear_all();
   EPD_Clear_R26A6H();  // Write the first frame into the 26h register to ensure that the screen does not flicker during refresh
   js_analysis();
   Update_Display();
-
 }
 
 void loop() {
@@ -137,7 +138,7 @@ void Update_Display() {
   char title[40];         // Stores title of event
   if (timeinfo->tm_hour > 20 || timeinfo->tm_hour < 7) {
     Paint_Clear(WHITE);
-    EPD_ShowPicture(396-(pic_freedom_X/2), 135-(pic_freedom_Y/2), pic_freedom_X, pic_freedom_Y, gImage_freedom, WHITE);
+    EPD_ShowPicture(396 - (pic_freedom_X / 2), 135 - (pic_freedom_Y / 2), pic_freedom_X, pic_freedom_Y, gImage_freedom, WHITE);
   } else {
     Paint_Clear(WHITE);
     borders();
@@ -406,8 +407,12 @@ String calendarGet() {
       if (endHour == 0) {
         endHour = 12;
         tod = true;
-      } else if (endHour > 12) {
-        endHour -= 12;
+      } else if (endHour >= 12) {
+        if (endHour > 12) {
+          endHour -= 12;
+        } else {
+          endHour = 12;
+        }
         tod = false;
       } else {
         tod = true;
