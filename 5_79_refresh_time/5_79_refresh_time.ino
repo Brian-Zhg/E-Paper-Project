@@ -7,66 +7,72 @@
 #include "secrets.h"
 #include "cert.h"
 #include <vector>
-
-std::vector<String> calendarGetAll();
-
 #include <time.h>
 
-#define pic_temp_X 216     //The width of the resolution of the temperature icon
-#define pic_temp_Y 64      //The height of the resolution of the temperature icon
-#define pic_humi_X 192     //The width c of the resolution of the humidity icon
-#define pic_humi_Y 88      //The height c of the resolution of the humidity icon
-#define pic_event_X 168    //The width c of the resolution of the calendar icon
-#define pic_event_Y 48     //The width c of the resolution of the calendar icon
-#define pic_freedom_X 240  //The width c of the resolution of the freedom pic
-#define pic_freedom_Y 240  //The width c of the resolution of the freedom pic
+// ---------------------------------------------------------------------------
+// Forward declarations (explicit, because Arduino's auto-prototypes can choke
+// on functions that return std::vector)
+// ---------------------------------------------------------------------------
+std::vector<String> calendarGetAll();
+bool calendarGet();
+bool refreshAccessToken();
+void js_analysis();
+void Update_Display();
+String httpGETRequest(const char* serverName);
+String urlEncode(const String& s);
+bool ensureWifi();
+bool syncTime(uint32_t timeoutMs);
+void clearTime();
+void borders();
+void clear_all();
 
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+#define TZ_INFO "EST5EDT,M3.2.0/2,M11.1.0/2"   // US Eastern, handles DST automatically
+#define TZ_NAME "America/New_York"             // Same zone, in Google's format
+#define NTP_SERVER "pool.ntp.org"
 
-//Define a black and white image array as a buffer for electronic paper display
-uint8_t ImageBW[27200];  //Define the buffer size based on the resolution of the electronic paper display screen
+#define pic_temp_X 216
+#define pic_temp_Y 64
+#define pic_humi_X 192
+#define pic_humi_Y 88
+#define pic_event_X 168
+#define pic_event_Y 48
+#define pic_freedom_X 240
+#define pic_freedom_Y 240
 
-unsigned long lastUpdateTime = 0;     // The timestamp of the last update time
-unsigned long lastAnalysisTime = 0;   // Last analysis timestamp
-unsigned long lastCalendarCheck = 0;  //checks last time called google calendar api
-//****************************************************************************************
+uint8_t ImageBW[27200];
 
-// Replace with actual city and country codes
-String city = "Brooklyn";        // City Name
-String countryCode = "5108815";  // The country code of the city
+unsigned long lastAnalysisTime = 0;
+unsigned long lastCalendarListFetch = 0;
+
+String city = "Brooklyn";
+String countryCode = "5108815";
+
 String accessToken;
+time_t tokenExpiresAt = 0;
 
-// Define variables related to JSON data
 String jsonBuffer;
-int httpResponseCode;
+int httpResponseCode = 0;
 JSONVar myObject;
 
-// Define variables related to weather information
-String temperature;
-String humidity;
+String temperature = "--";
+String humidity = "--";
 String city_js;
 
-//Defines variables related to Google calendar calls
-String currentEvent;
-String endTime;
-String rawTime;
+String currentEvent = "FREEDOM !";
+String endTime;   // "3:30 PM" (display)
+String rawTime;   // "2026-12-15T15:30:00-05:00" (for math)
 String timeLeft;
 
-// Build URL for OpenWeatherMap API request
+std::vector<String> calendarIds;
+
 String serverPath = "http://api.openweathermap.org/data/2.5/weather?q=" + city + "," + countryCode + "&APPID=" + OPENWEATHER_API_KEY + "&units=imperial";
 
-//****************************************************************************************
+// ---------------------------------------------------------------------------
 void setup() {
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  ;  //  Connect to WIFI
-
   Serial.begin(9600);
-  while (WiFi.status() != WL_CONNECTED) {
-    Serial.println("Connecting...");
-    delay(3000);  //  Waiting - Connect to WIFI
-  }
-  Serial.println("WiFi is connected.");
-  Serial.print("IP address: ");
-  Serial.println(WiFi.localIP());
 
   pinMode(7, OUTPUT);
   digitalWrite(7, HIGH);
@@ -74,39 +80,104 @@ void setup() {
   EPD_GPIOInit();
   Paint_NewImage(ImageBW, EPD_W, EPD_H, Rotation, WHITE);
   Paint_Clear(WHITE);
-
   borders();
 
-  const char* ntpServer = "pool.ntp.org";  //The name of the server
-  const char* timezone = "EST5EDT,M3.2.0/2,M11.1.0/2";
+  ensureWifi();
 
-  configTzTime(timezone, ntpServer);// time zone
-  delay(3000);                          //  Waiting - Update Time
+  // Wait until NTP has really set the clock instead of a blind delay
+  if (!syncTime(20000)) {
+    Serial.println("NTP sync failed, will keep trying in loop");
+  }
 
   clear_all();
-  EPD_Clear_R26A6H();  // Write the first frame into the 26h register to ensure that the screen does not flicker during refresh
+  EPD_Clear_R26A6H();  // Write the first frame into the 26h register to avoid flicker
+
   js_analysis();
+  lastAnalysisTime = millis();
+
   Update_Display();
 }
 
 void loop() {
-  unsigned long currentTime = millis();
+  unsigned long nowMs = millis();
 
-  if (currentTime - lastUpdateTime >= 60000) {  // Execute every minute
-    Update_Display();                           //  Update time, temperature and humidity
-    lastUpdateTime = currentTime;
+  ensureWifi();
+
+  // Make sure the clock is valid (e.g. after a long WiFi outage)
+  struct tm t;
+  if (!getLocalTime(&t, 1000) || t.tm_year < 124) {
+    syncTime(10000);
   }
-  // Check if it's been more than thirty minutes since the last analysis
-  if (currentTime - lastAnalysisTime >= 30 * 60000) {  // Execute every 30 minutes
-    jsonBuffer = httpGETRequest(serverPath.c_str());
-    Serial.println(jsonBuffer);  // Print the obtained JSON data
-    js_analysis();               // Analyze weather data to obtain temperature and humidity
-    lastAnalysisTime = currentTime;
+
+  // Weather every 30 minutes
+  if (nowMs - lastAnalysisTime >= 30UL * 60000UL) {
+    js_analysis();
+    lastAnalysisTime = nowMs;
   }
-  if (currentTime - lastCalendarCheck >= 10 * 60000) {  // Execute every 30 minutes
-    calendarGet();
-    lastCalendarCheck = currentTime;
+
+  Update_Display();  // refreshes the calendar, then redraws the screen
+
+  // Sleep until the start of the next minute so the clock stays accurate.
+  // (Light delay, not deep sleep: deep sleep reboots the chip, which would
+  // re-run setup() and fully clear the e-paper every minute.)
+  if (getLocalTime(&t, 1000)) {
+    uint32_t waitMs = (60 - t.tm_sec) * 1000UL;
+    delay(waitMs);
+  } else {
+    delay(60000);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+bool ensureWifi() {
+  if (WiFi.status() == WL_CONNECTED) return true;
+
+  Serial.println("Connecting to WiFi...");
+  WiFi.disconnect();
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) {
+    delay(500);
+  }
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("WiFi connected. IP: ");
+    Serial.println(WiFi.localIP());
+    return true;
+  }
+  Serial.println("WiFi connection failed");
+  return false;
+}
+
+bool syncTime(uint32_t timeoutMs) {
+  configTzTime(TZ_INFO, NTP_SERVER);
+  struct tm t;
+  unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    if (getLocalTime(&t, 1000) && t.tm_year >= 124) {  // year >= 2024 means it's really set
+      Serial.println(&t, "Time synced: %A %B %d %H:%M:%S %Z");
+      return true;
+    }
+  }
+  return false;
+}
+
+String urlEncode(const String& s) {
+  String out;
+  const char* hex = "0123456789ABCDEF";
+  for (unsigned int i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out += c;
+    } else {
+      out += '%';
+      out += hex[(c >> 4) & 0xF];
+      out += hex[c & 0xF];
+    }
+  }
+  return out;
 }
 
 void clear_all() {
@@ -115,353 +186,385 @@ void clear_all() {
   EPD_Update();
 }
 
-//  Update time and temperature/humidity
+// ---------------------------------------------------------------------------
+// Display
+// ---------------------------------------------------------------------------
 void Update_Display() {
-  // Get current time information
   time_t t;
   time(&t);
   struct tm* timeinfo = localtime(&t);
-  if (timeinfo == NULL) {
+  if (timeinfo == NULL || timeinfo->tm_year < 124) {
     Serial.println("Failed to get time");
     return;
   }
-  Serial.println("----------The screen time display is about to refresh----------");
-  refreshAccessToken();
-  calendarGetAll();
-  calendarGet();
-  delay(1000);
 
-  //Update time
-  static char buff1[20];  //Storage Year Month Day
-  static char buff2[20];  //Storage hour minute
-  char buffer[40];        // Used for storing temperature and humidity
-  char title[40];         // Stores title of event
+  Serial.println("----------The screen time display is about to refresh----------");
+
+  // Refresh calendar data (token is refreshed inside if needed)
+  if (WiFi.status() == WL_CONNECTED) {
+    calendarGet();
+  }
+
+  static char buff1[20];  // Date
+  static char buff2[20];  // Time
+  char buffer[40];
+  char title[40];
+
   if (timeinfo->tm_hour > 20 || timeinfo->tm_hour < 7) {
     Paint_Clear(WHITE);
     EPD_ShowPicture(396 - (pic_freedom_X / 2), 135 - (pic_freedom_Y / 2), pic_freedom_X, pic_freedom_Y, gImage_freedom, WHITE);
   } else {
     Paint_Clear(WHITE);
     borders();
-    sprintf(buff1, "%02d/%02d/%02d", timeinfo->tm_mon + 1, timeinfo->tm_mday, (timeinfo->tm_year + 1900) % 100);  //  Storage Year、Month and Day
-    int hour;
-    String timeOfDay;
-    if (timeinfo->tm_hour > 12) {
-      hour = (timeinfo->tm_hour) - 12;
-      timeOfDay = "PM";
-    } else if (timeinfo->tm_hour == 0) {
-      hour = 12;
-      timeOfDay = "AM";
-    } else {
-      hour = timeinfo->tm_hour;
-      timeOfDay = "AM";
-    }
-    sprintf(buff2, "%02d:%02d %s", hour, timeinfo->tm_min, timeOfDay.c_str());  //Storage hour and minute
-    sprintf(title, "%.32s", currentEvent.c_str());                              //stores current event
-    //Obtain the day of the week
+
+    sprintf(buff1, "%02d/%02d/%02d", timeinfo->tm_mon + 1, timeinfo->tm_mday, (timeinfo->tm_year + 1900) % 100);
+
+    // 12-hour clock: 0 -> 12 AM, 12 -> 12 PM, 13 -> 1 PM
+    int hour = timeinfo->tm_hour % 12;
+    if (hour == 0) hour = 12;
+    const char* timeOfDay = (timeinfo->tm_hour >= 12) ? "PM" : "AM";
+    sprintf(buff2, "%02d:%02d %s", hour, timeinfo->tm_min, timeOfDay);
+
+    snprintf(title, sizeof(title), "%.32s", currentEvent.c_str());
+
     const char* daysOfWeek[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
-    const char* dayOfWeek = daysOfWeek[timeinfo->tm_wday];  //Store the day of the week (tmw_day represents Sunday from 0 to 6, Monday to Saturday)
+    const char* dayOfWeek = daysOfWeek[timeinfo->tm_wday];
 
+    EPD_ShowString(54, 120, buff1, 24, BLACK);
+    EPD_ShowString(0, 10, buff2, 96, BLACK);
+    EPD_DrawRectangle(214, 120, 398, 144, WHITE, true);
+    EPD_ShowString(306 - (strlen(dayOfWeek) * 6), 120, dayOfWeek, 24, BLACK);
 
-    // Display new time
-    EPD_ShowString(54, 120, buff1, 24, BLACK);                                 //  Print Year Month Day
-    EPD_ShowString(0, 10, buff2, 96, BLACK);                                   //  Printing time
-    EPD_DrawRectangle(214, 120, 398, 144, WHITE, true);                        //  Clears block before printing day
-    EPD_ShowString(306 - (strlen(dayOfWeek) * 6), 120, dayOfWeek, 24, BLACK);  //  Print the day of the week
-    //  Display temperature
+    // Temperature (String must go through .c_str() when used with %s)
     memset(buffer, 0, sizeof(buffer));
-    snprintf(buffer, sizeof(buffer), "%s F", temperature);  // Format temperature as a string
-    //start 110
-    EPD_ShowString(110, 220, buffer, 24, BLACK);  //  Display temperature
-    // Display humidity
+    snprintf(buffer, sizeof(buffer), "%s F", temperature.c_str());
+    EPD_ShowString(110, 220, buffer, 24, BLACK);
+
+    // Humidity ("%%" prints a literal percent sign)
     memset(buffer, 0, sizeof(buffer));
-    snprintf(buffer, sizeof(buffer), "%s %", humidity);  // Format humidity as a string
-    EPD_ShowString(310, 220, buffer, 24, BLACK);         // Display humidity
-    Serial.println("* * * * * * The screen time display has been refreshed * * * * * *");
-    //Display calendar information
-    EPD_DrawRectangle(410, 60, 790, 140, WHITE, true);                // Clears area
-    EPD_ShowString(600 - (6 * strlen(title)), 88, title, 24, BLACK);  // Dispalys summary
-    Serial.println("Title:");
-    Serial.print(title);
-    Serial.println();
-    if (strcmp(title, "FREEDOM !") == 0) {
+    snprintf(buffer, sizeof(buffer), "%s %%", humidity.c_str());
+    EPD_ShowString(310, 220, buffer, 24, BLACK);
+
+    // Calendar
+    bool isFree = (currentEvent == "FREEDOM !");
+
+    EPD_DrawRectangle(410, 60, 790, 140, WHITE, true);
+    EPD_ShowString(600 - (6 * strlen(title)), 88, title, 24, BLACK);
+    Serial.print("Title: ");
+    Serial.println(title);
+
+    if (isFree) {
       clearTime();
     }
-    EPD_ShowString(456, 160, "Time End", 24, WHITE);   // Time end text
-    EPD_ShowString(642, 160, "Time Left", 24, WHITE);  // Time left text
+
+    EPD_ShowString(456, 160, "Time End", 24, WHITE);
+    EPD_ShowString(642, 160, "Time Left", 24, WHITE);
+
     if (endTime != "") {
-      EPD_ShowString(456, 219, endTime.c_str(), 24, BLACK);  // Displays Time end
+      EPD_ShowString(456, 219, endTime.c_str(), 24, BLACK);
     } else {
-      EPD_DrawRectangle(456, 207, 552, 243, WHITE, true);  // Clears area
-    }
-    //convert times to minutes
-    if (strcmp(title, "FREEDOM !") != 0) {
-      Serial.println("this is true?");
-      int tempTime = ((atoi(rawTime.substring(11, 13).c_str()) * 60 + atoi(rawTime.substring(14, 16).c_str())) - ((timeinfo->tm_hour) * 60 + timeinfo->tm_min));
-      timeLeft = "";
-      if (tempTime >= 60) {
-        timeLeft += String(tempTime / 60) + " hr ";
-      }
-      if (tempTime > 1) {
-        timeLeft += String(tempTime % 60) + " mins";
-      }
-    } else {
-      timeLeft = "";
+      EPD_DrawRectangle(456, 207, 552, 243, WHITE, true);
     }
 
+    // Time left: build real timestamps so it's right across midnight and DST changes
+    timeLeft = "";
+    if (!isFree && rawTime.length() >= 16) {
+      struct tm endTm = {};
+      endTm.tm_year = rawTime.substring(0, 4).toInt() - 1900;
+      endTm.tm_mon = rawTime.substring(5, 7).toInt() - 1;
+      endTm.tm_mday = rawTime.substring(8, 10).toInt();
+      endTm.tm_hour = rawTime.substring(11, 13).toInt();
+      endTm.tm_min = rawTime.substring(14, 16).toInt();
+      endTm.tm_isdst = -1;  // let the TZ rules decide
+      time_t endEpoch = mktime(&endTm);
+
+      long minsLeft = (long)((endEpoch - t) / 60);
+      if (minsLeft >= 60) {
+        timeLeft += String(minsLeft / 60) + " hr ";
+      }
+      if (minsLeft >= 1) {
+        long m = minsLeft % 60;
+        if (m > 0 || minsLeft < 60) {
+          timeLeft += String(m) + " mins";
+        }
+      }
+    }
 
     EPD_DrawRectangle(605, 200, 761, 260, WHITE, true);
-    EPD_ShowString(695 - (timeLeft.length() * 6), 219, timeLeft.c_str(), 24, BLACK);  // Displays Time left
+    EPD_ShowString(695 - (timeLeft.length() * 6), 219, timeLeft.c_str(), 24, BLACK);
+
+    Serial.println("* * * * * * The screen has been refreshed * * * * * *");
   }
 
-  // update display
   EPD_Display(ImageBW);
   EPD_PartUpdate();
 }
 
+// ---------------------------------------------------------------------------
+// Weather
+// ---------------------------------------------------------------------------
 void js_analysis() {
-  // Check if successfully connected to WiFi network
-  if (WiFi.status() == WL_CONNECTED) {
-    // // Build URL for OpenWeatherMap API request
-
-    // Loop until a valid HTTP response code of 200 is obtained
-    while (httpResponseCode != 200) {
-      // Send HTTP GET request and retrieve response content
-      jsonBuffer = httpGETRequest(serverPath.c_str());
-      Serial.println(jsonBuffer);         // Print the obtained JSON data
-      myObject = JSON.parse(jsonBuffer);  // Parse JSON data
-
-      // Check if JSON parsing is successful
-      if (JSON.typeof(myObject) == "undefined") {
-        Serial.println("Parsing input failed!");  // Prompt message when parsing fails
-        return;                                   // If parsing fails, exit the function
-      }
-      delay(2000);  //Wait for 2 seconds and retry
-    }
-
-    // Extract weather information from parsed JSON data
-    float temp = (double)myObject["main"]["temp"];
-    temp = round(temp);
-    temperature = JSON.stringify(temp);                       // Extract temperature
-    humidity = JSON.stringify(myObject["main"]["humidity"]);  // Extract humidity
-    city_js = JSON.stringify(myObject["name"]);               // Extract  city
-
-    // Print extracted weather information
-    Serial.print("Obtained temperature: ");
-    Serial.println(temperature);
-    Serial.print("Obtained humidity: ");
-    Serial.println(humidity);
-    Serial.print("Obtained city_js: ");
-    Serial.println(city_js);
-  } else {
-    //If WiFi is disconnected, print a prompt message
+  if (WiFi.status() != WL_CONNECTED) {
     Serial.println("WiFi Disconnected");
+    return;
   }
+
+  // Try up to 3 times instead of looping forever on a bad response
+  bool ok = false;
+  for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+    jsonBuffer = httpGETRequest(serverPath.c_str());
+    Serial.println(jsonBuffer);
+
+    if (httpResponseCode == 200) {
+      myObject = JSON.parse(jsonBuffer);
+      if (JSON.typeof(myObject) != "undefined") {
+        ok = true;
+        break;
+      }
+      Serial.println("Parsing input failed!");
+    }
+    delay(2000);
+  }
+
+  if (!ok) {
+    Serial.println("Weather update failed, keeping old values");
+    return;
+  }
+
+  double temp = (double)myObject["main"]["temp"];
+  temperature = String((int)round(temp));
+  humidity = String((int)myObject["main"]["humidity"]);
+  city_js = (const char*)myObject["name"];
+
+  Serial.print("Obtained temperature: ");
+  Serial.println(temperature);
+  Serial.print("Obtained humidity: ");
+  Serial.println(humidity);
+  Serial.print("Obtained city_js: ");
+  Serial.println(city_js);
 }
 
-//Define the function for HTTP GET requests
 String httpGETRequest(const char* serverName) {
   WiFiClient client;
   HTTPClient http;
 
-  //Initialize the HTTP client and specify the requested server URL
   http.begin(client, serverName);
-
-  // Send HTTP GET request
   httpResponseCode = http.GET();
 
-  // The response content returned by initialization
   String payload = "{}";
 
-  //Check the response code and process the response content
   if (httpResponseCode > 0) {
     Serial.print("HTTP Response code: ");
-    Serial.println(httpResponseCode);  // Print response code
-    payload = http.getString();        // Obtain response content
+    Serial.println(httpResponseCode);
+    payload = http.getString();
   } else {
     Serial.print("Error code: ");
-    Serial.println(httpResponseCode);  // Print error code
+    Serial.println(httpResponseCode);
   }
-  //Release HTTP client resources
   http.end();
 
-  return payload;  // Return response content
+  return payload;
 }
 
-// Gets temporary access token from google API playground
-String refreshAccessToken() {
+// ---------------------------------------------------------------------------
+// Google auth + calendar
+// ---------------------------------------------------------------------------
+bool refreshAccessToken() {
   WiFiClientSecure client;
   HTTPClient http;
 
   client.setCACert(root_ca);
-  //client.setInsecure();
-  Serial.println(WiFi.status());
-  Serial.println(WiFi.localIP());
   http.begin(client, "https://oauth2.googleapis.com/token");
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+
   String body = "client_id=" + String(GOOGLE_CLIENT_ID)
                 + "&client_secret=" + String(GOOGLE_CLIENT_SECRET)
                 + "&refresh_token=" + String(GOOGLE_REFRESH_TOKEN)
                 + "&grant_type=refresh_token";
-  int httpResponseCode = http.POST(body);
-  if (httpResponseCode < 0) {
-    Serial.println(http.errorToString(httpResponseCode));
-  }
+
+  int code = http.POST(body);
   Serial.print("Token HTTP Status Code: ");
-  Serial.println(httpResponseCode);
+  Serial.println(code);
+
+  if (code < 0) {
+    Serial.println(http.errorToString(code));
+    http.end();
+    return false;
+  }
 
   String response = http.getString();
-
-  JSONVar doc = JSON.parse(response);
-  accessToken = (const char*)doc["access_token"];
-
   http.end();
 
-  return response;
-}
-
-
-// Gets calendar information
-String calendarGet() {
-  WiFiClientSecure client;
-  HTTPClient http;
-
-  currentEvent = "";
-
-  client.setCACert(root_ca);
-  struct tm timeinfo;
-
-  if (!getLocalTime(&timeinfo)) {
-    Serial.println("Failed to obtain time");
-    return "lol";
+  JSONVar doc = JSON.parse(response);
+  if (JSON.typeof(doc) == "undefined" || JSON.typeof(doc["access_token"]) == "undefined") {
+    Serial.println("Token response had no access_token");
+    return false;
   }
 
-  time_t now = mktime(&timeinfo);
+  accessToken = (const char*)doc["access_token"];
+  int expiresIn = JSON.typeof(doc["expires_in"]) == "undefined" ? 3600 : (int)doc["expires_in"];
+  tokenExpiresAt = time(NULL) + expiresIn - 120;  // refresh 2 minutes early
+  return true;
+}
+
+// Returns the cached calendar list, refetching at most once an hour
+std::vector<String> calendarGetAll() {
+  if (!calendarIds.empty() && millis() - lastCalendarListFetch < 60UL * 60000UL) {
+    return calendarIds;
+  }
+
+  WiFiClientSecure client;
+  HTTPClient http;
+  client.setCACert(root_ca);
+
+  http.begin(client, "https://www.googleapis.com/calendar/v3/users/me/calendarList");
+  http.addHeader("Authorization", "Bearer " + accessToken);
+  int httpCode = http.GET();
+
+  if (httpCode == 401) {
+    accessToken = "";  // force a token refresh next time
+  }
+  if (httpCode != 200) {
+    Serial.print("CalendarList HTTP Status Code: ");
+    Serial.println(httpCode);
+    http.end();
+    return calendarIds;  // keep whatever we had
+  }
+
+  String response = http.getString();
+  http.end();
+
+  JSONVar doc = JSON.parse(response);
+  std::vector<String> fresh;
+  for (int i = 0; i < doc["items"].length(); i++) {
+    fresh.push_back((const char*)doc["items"][i]["id"]);
+  }
+
+  if (!fresh.empty()) {
+    calendarIds = fresh;
+    lastCalendarListFetch = millis();
+  }
+  return calendarIds;
+}
+
+// Looks for a timed event happening right now. Returns true if the lookup worked.
+bool calendarGet() {
+  if (accessToken == "" || time(NULL) > tokenExpiresAt) {
+    if (!refreshAccessToken()) return false;
+  }
+
+  time_t now = time(NULL);
   time_t afterNow = now + 1;
   time_t beforeNow = now - 1;
 
-  struct tm beforeInfo;
-  struct tm afterInfo;
-
+  struct tm beforeInfo, afterInfo, nowInfo;
   localtime_r(&beforeNow, &beforeInfo);
   localtime_r(&afterNow, &afterInfo);
+  localtime_r(&now, &nowInfo);
 
-  int endHour = 0;   //parsing through api time for hour
-  String endMinute;  //parsing through api time for minutes
-  bool tod;          //boolean for time of day true ? AM; false ? PM
-  endTime = "";      // Resets time
-
-  char before[25];
-  char after[25];
-  char offset[6];
-
+  char before[25], after[25], offset[8];
   strftime(before, sizeof(before), "%Y-%m-%dT%H:%M:%S", &beforeInfo);
   strftime(after, sizeof(after), "%Y-%m-%dT%H:%M:%S", &afterInfo);
-  strftime(offset, sizeof(offset), "%z", &timeinfo);
+  strftime(offset, sizeof(offset), "%z", &nowInfo);  // e.g. -0400 (EDT) or -0500 (EST)
 
-  // Format timezone offset: -0400 becomes -04:00
-  String formattedOffset =
-    String(offset).substring(0, 3) + ":" + String(offset).substring(3);
+  String off = String(offset);  // -0400 -> -04:00
+  String formattedOffset = off.substring(0, 3) + ":" + off.substring(3);
 
   String timestampBefore = String(before) + formattedOffset;
   String timestampAfter = String(after) + formattedOffset;
 
-  String response;
-  String summary;
+  String newEvent = "";
+  String newEndTime = "";
+  String newRaw = "";
+  bool allOk = true;
 
   std::vector<String> calendars = calendarGetAll();
-  for (int i = 0; i < calendars.size(); i++) {
-    String url =
-      "https://www.googleapis.com/calendar/v3/calendars/" + calendars[i] + "/events"
-                                                                           "?timeMin="
-      + timestampBefore + "&timeMax=" + timestampAfter + "&maxResults=4";
+  if (calendars.empty()) return false;
+
+  for (size_t i = 0; i < calendars.size() && newEvent == ""; i++) {
+    WiFiClientSecure client;
+    HTTPClient http;
+    client.setCACert(root_ca);
+
+    // Calendar IDs contain characters like @ and # so they must be URL-encoded.
+    // timeZone makes Google return every calendar's times in Eastern, DST included.
+    String url = "https://www.googleapis.com/calendar/v3/calendars/" + urlEncode(calendars[i]) + "/events"
+                 + "?timeMin=" + urlEncode(timestampBefore)
+                 + "&timeMax=" + urlEncode(timestampAfter)
+                 + "&timeZone=" + urlEncode(TZ_NAME)
+                 + "&singleEvents=true"
+                 + "&maxResults=4";
 
     if (!http.begin(client, url)) {
       Serial.println("Failed to initialize HTTP connection");
-      return "";
+      allOk = false;
+      continue;
     }
 
     http.addHeader("Authorization", "Bearer " + accessToken);
-
     int httpCode = http.GET();
     Serial.print("Calendar HTTP Status Code: ");
     Serial.println(httpCode);
 
-    response = http.getString();
+    if (httpCode == 401) {
+      accessToken = "";  // expired early, refresh on the next pass
+      allOk = false;
+      http.end();
+      break;
+    }
+    if (httpCode != 200) {
+      allOk = false;
+      http.end();
+      continue;
+    }
+
+    String response = http.getString();
+    http.end();
 
     JSONVar doc = JSON.parse(response);
 
     for (int x = 0; x < doc["items"].length(); x++) {
-      if (doc["items"][x]["start"]["date"] == null) {
-        currentEvent = (const char*)doc["items"][x]["summary"];
+      // All-day events have start.date and no start.dateTime; skip them
+      if (JSON.typeof(doc["items"][x]["start"]["dateTime"]) == "undefined") continue;
+      if (JSON.typeof(doc["items"][x]["end"]["dateTime"]) == "undefined") continue;
+
+      String summary = "";
+      if (JSON.typeof(doc["items"][x]["summary"]) != "undefined") {
         summary = (const char*)doc["items"][x]["summary"];
-        endTime = (const char*)doc["items"][x]["end"]["dateTime"];
-        break;
       }
+      newEvent = summary == "" ? "(No title)" : summary;
+      newRaw = (const char*)doc["items"][x]["end"]["dateTime"];
+      break;
     }
-    if (endTime != "") {
-      Serial.print("Out time");
-      Serial.println(endTime);
-      endHour = atoi(endTime.substring(11, 13).c_str());
-      endMinute = endTime.substring(14, 16);
-      rawTime = endTime;
-      if (endHour == 0) {
-        endHour = 12;
-        tod = true;
-      } else if (endHour >= 12) {
-        if (endHour > 12) {
-          endHour -= 12;
-        } else {
-          endHour = 12;
-        }
-        tod = false;
-      } else {
-        tod = true;
-      }
-      endTime = String(endHour) + ":" + String(endMinute);
-      if (tod) {
-        endTime = endTime + " AM";
-      } else {
-        endTime = endTime + " PM";
-      }
-    }
-    http.end();
-    if (currentEvent != "") { break; }
   }
 
-  if (currentEvent == "") {
+  // If any lookup failed and we found nothing, keep showing the previous state
+  // instead of wrongly flipping to "FREEDOM !"
+  if (newEvent == "" && !allOk) {
+    return false;
+  }
+
+  if (newEvent == "") {
     currentEvent = "FREEDOM !";
+    endTime = "";
+    rawTime = "";
+    return true;
   }
 
-  http.end();
+  // Build "3:30 PM" from the end time string
+  int endHour = newRaw.substring(11, 13).toInt();
+  String endMinute = newRaw.substring(14, 16);
+  bool isAM = endHour < 12;
+  endHour = endHour % 12;
+  if (endHour == 0) endHour = 12;
 
-  return response;
-}
+  currentEvent = newEvent;
+  rawTime = newRaw;
+  endTime = String(endHour) + ":" + endMinute + (isAM ? " AM" : " PM");
 
-// Gets all the calendars
-std::vector<String> calendarGetAll() {
-  WiFiClientSecure client;
-  HTTPClient http;
-  std::vector<String> calendars;
-
-  client.setInsecure();
-
-  // Construct the URL with query parameters
-  String url =
-    "https://www.googleapis.com/calendar/v3/users/me/calendarList";
-
-  http.begin(client, url);
-  http.addHeader("Authorization", "Bearer " + accessToken);
-  int httpCode = http.GET();
-  String response = http.getString();
-
-  JSONVar doc = JSON.parse(response);
-
-  for (int i = 0; i < doc["items"].length(); i++) {
-    calendars.push_back((const char*)doc["items"][i]["id"]);
-  }
-
-  http.end();
-  return calendars;
+  Serial.print("End time: ");
+  Serial.println(endTime);
+  return true;
 }
 
 void clearTime() {
@@ -469,21 +572,21 @@ void clearTime() {
   EPD_DrawRectangle(610, 204, 790, 260, WHITE, true);
 }
 
-
-// Set up borders
+// ---------------------------------------------------------------------------
+// Static borders and icons
+// ---------------------------------------------------------------------------
 void borders() {
-  // Draw partition lines
-  EPD_DrawLine(0, 150, 792, 150, BLACK);               // Draw a horizontal line
-  EPD_DrawLine(0, 113, 408, 113, BLACK);               // Draw a horizontal line below time
-  EPD_DrawLine(204, 113, 204, 150, BLACK);             // Draw a vertical line dividing day and DOTW
-  EPD_DrawLine(408, 0, 408, 270, BLACK);               // Draw a vertical line (next to time)
-  EPD_DrawRectangle(408, 150, 790, 194, BLACK, true);  // Makes dark square
-  EPD_DrawRectangle(408, 0, 790, 48, BLACK, true);     // Makes dark square for event image
-  EPD_DrawLine(600, 150, 600, 194, WHITE);             // Makes white line seperating time end and time remain
-  EPD_DrawLine(600, 195, 600, 270, BLACK);             // Makes black line seperating time end and time remain
+  EPD_DrawLine(0, 150, 792, 150, BLACK);
+  EPD_DrawLine(0, 113, 408, 113, BLACK);
+  EPD_DrawLine(204, 113, 204, 150, BLACK);
+  EPD_DrawLine(408, 0, 408, 270, BLACK);
+  EPD_DrawRectangle(408, 150, 790, 194, BLACK, true);
+  EPD_DrawRectangle(408, 0, 790, 48, BLACK, true);
+  EPD_DrawLine(600, 150, 600, 194, WHITE);
+  EPD_DrawLine(600, 195, 600, 270, BLACK);
 
-  EPD_ShowPicture(0, 160, pic_temp_X, pic_temp_Y, gImage_pic_temp, WHITE);        //  Display temperature icon
-  EPD_ShowPicture(200, 152, pic_humi_X, pic_humi_Y, gImage_pic_humi, WHITE);      //  Display humidity icon
-  EPD_ShowPicture(515, 0, pic_event_X, pic_event_Y, gImage_currentEvent, WHITE);  //  Display event icon
-  EPD_DrawRectangle(675, 0, 790, 48, BLACK, true);                                // Makes dark square
+  EPD_ShowPicture(0, 160, pic_temp_X, pic_temp_Y, gImage_pic_temp, WHITE);
+  EPD_ShowPicture(200, 152, pic_humi_X, pic_humi_Y, gImage_pic_humi, WHITE);
+  EPD_ShowPicture(515, 0, pic_event_X, pic_event_Y, gImage_currentEvent, WHITE);
+  EPD_DrawRectangle(675, 0, 790, 48, BLACK, true);
 }
